@@ -158,6 +158,7 @@ header p{color:#c7dfce;margin-top:4px}
 <p>Cột tự giãn theo chuỗi dài nhất. Cuộn ngang để xem hết lưới, với hàng và cột tiêu đề giữ tại chỗ. Bấm một ô để xem cả dãy byte.</p>
 <details class="source-note">
 <summary>ROM, flash và cách đọc bitmap</summary>
+<p>Tham chiếu bố cục bảng Casio và ví dụ ký tự đọc lệch trong ảnh người dùng gửi. <a href="https://h.20142022.xyz/1-level-font/" target="_blank" rel="noopener noreferrer">Calculation Token &amp; Display Font</a>. Bitmap và offset Fx799VN được đối chiếu trên <code>Demo.epm</code> và <code>spif.bin</code>.</p>
 <p>Trong bản Fx799VN đang phân tích, <code>TBH:TBM:TBL</code> là con trỏ byte của lệnh <code>TBRD</code>. Routine <code>0x17DB5</code> đặt <code>TBH = 03</code> và nạp hai byte offset, rồi <code>0x17DB9</code> đọc byte tiếp theo. Các địa chỉ routine tính theo word.</p>
 <div class="scroll"><table>
 <thead><tr><th>Nguồn</th><th>Địa chỉ byte trong giả lập</th><th>Ví dụ đã ghi từ MENU</th></tr></thead>
