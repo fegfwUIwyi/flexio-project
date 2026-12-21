@@ -1,0 +1,66 @@
+# Tổng hợp toàn bộ dự án Flexio Fx799VN từ đầu đến nay
+
+Mục tiêu từ đầu là **giả lập đúng máy thật bằng ROM gốc**, sửa các lỗi màn hình và bàn phím, rồi dùng debugger để hiểu firmware xử lý biểu thức, token, font và bộ nhớ như thế nào. Dưới đây là phần đã làm, phần đã kiểm chứng và phần còn mở.
+
+## 1. ROM, flash và kiến trúc máy
+
+| Thành phần                         | Đã biết                                                                                                                                                                                                                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **ROM `Demo.epm`**                 | **196.608 byte**, được lõi giả lập nạp thành **98.304 word 16-bit little-endian**.                                                                                                                                                                                                         |
+| **Flash `spif.bin` / `flash.bin`** | Ảnh flash dùng trong các phép quét là **128 KiB**, nạp riêng với ROM. Trong mô hình v19, flash bắt đầu tại địa chỉ byte CPU `0x30000`. Ví dụ chuỗi `Tạo ma trận` nằm ở offset flash `0x0543A`, tương ứng địa chỉ CPU `0x3543A`. Khi đối chiếu dump, cần ghi rõ offset tệp hay địa chỉ CPU. |
+| **RAM**                            | Có thanh ghi và RAM chia bank. Địa chỉ hiển thị trong debugger, địa chỉ CPU và chỉ số trong mảng RAM của giả lập cần được phân biệt.                                                                                                                                                       |
+| **CPU**                            | Lõi hiện tại triển khai theo **Elan ePS RISC II**. Trước đó từng cân nhắc unSP. Mã chip chính xác trên máy thật và các biến thể PCB vẫn chưa được xác minh đầy đủ.                                                                                                                         |
+| **LCD**                            | Giả lập dựng lưới **192 × 64 pixel** từ GRAM. Đã xác định được các routine vẽ glyph và chép khung. Giao thức và thời điểm cập nhật của LCD vật lý vẫn còn phần cần đối chiếu.                                                                                                              |
+
+Ban đầu bạn gặp **Smart App Control** chặn file giả lập Windows. Bạn đã xử lý được việc chạy file, sau đó chuyển sang phân tích ROM, flash và tài nguyên ảnh. Ảnh thân máy và ảnh PCB được dùng làm mẫu giao diện và tham chiếu phần cứng.
+
+## 2. Giả lập và debugger
+
+Bạn yêu cầu giữ giao diện thân máy bên trái, chia debugger thành tab, có thanh cuộn và đi tới địa chỉ. Các chức năng đã triển khai qua các bản gồm **dịch lệnh, lịch sử lệnh, RAM/ROM/flash, sửa hàng loạt, tìm chuỗi HEX, màn hình lớn, log phím, gán phím và xem glyph ROM**.
+
+- **Hai nút cạnh vật lý:** ROM có menu `SHIFT → 5` để gán nút trái hoặc phải. Trên giả lập, mình lưu `BEEF`, xóa ô nhập, gõ `1+` rồi gọi nút cạnh. Máy hiện **`1+BEEF`** và RAM chứa đúng các token tương ứng. Đây là cơ chế lưu và chèn lại chuỗi biểu thức đã nhập. Phép thử này chưa được đối chiếu trực tiếp trên máy thật.
+- **Ngắt AC:** Đã xác nhận ROM có nhánh xử lý riêng nếu đang tính. Trong một phép tính đối chứng gồm 12 số hạng `sin(1)`, CPU nhận AC, gọi routine hủy, thoát phép tính và trở về trạng thái chờ. Đã nhận diện các mốc `0x0D1B2` kiểm tra cờ đang tính, `0x0D1BC` gọi xử lý ngắt và đoạn đặt lại con trỏ ngăn xếp trước khi chuyển luồng.
+- **Ghi trace:** Bản **v23** ghi khung LCD, ghi chú và ảnh/video máy thật. Bản **v24** thêm PC, opcode, tên lệnh và số thứ tự ở **các mốc của đường hiển thị**. Tab **Lệnh đã thực thi** và dữ liệu nằm trong file xuất là hai phạm vi khác nhau. Chính giới hạn này khiến file v24 chưa đủ để truy nguyên đoạn lệnh ngay sau Ngắt AC.
+
+Các lỗi bạn từng báo gồm **nhận phím chậm hoặc dồn phím**, đảo `log` và `x⁻¹`, `ON` xử lý sai hoặc không mở lại sau khi tắt, thiếu logo khi `SHIFT + AC`, tổ hợp phím và nút cạnh, `DISP` tự nhảy, chỉ báo LCD chưa rõ, cursor và sọc màn hình, biến hiện `5×10⁻⁹`, cùng hành vi `CALC` và `SHIFT SOLVE`. Đây là **danh sách hiện tượng đã báo**, chưa có nghiệm thu cho thấy tất cả đã được sửa trên bản hiện tại.
+
+## 3. Token, font và cách firmware vẽ chữ
+
+**Một token biểu thức có thể hiện thành nhiều chữ.** Trên ROM gốc, `VctAns`, `sinh(`, `cosh(`, `tanh(` và `RanInt#(` đều đã được xác nhận qua thao tác bình thường. Con trỏ có thể đi qua cả cụm và một lần `DEL` xóa cả token.
+
+| Mốc hoặc mã            | Ý nghĩa đã kiểm chứng                                                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `0x0B881`              | Đọc luồng mã hiển thị từ RAM để vẽ chữ.                                                                                            |
+| `0x0B69D` / `0x0B6D3`  | Vẽ glyph nhỏ / glyph thường.                                                                                                       |
+| `0x0B71E` / `0x0B40B`  | Đọc bitmap glyph / chép khung ra LCD.                                                                                              |
+| `60`                   | Dấu **`;`** trong bảng font LCD, bitmap tại ROM byte `0x17D40`. Trong bảng token biểu thức, mã `60` đã quan sát là **`RanInt#(`**. |
+| `FF 54`, `FF 58`       | Vẽ **`∈`** và **`∉`** trong phiên Spell LCD.                                                                                       |
+| `FE 07`                | Vẽ chữ **`à`** trong luồng vẽ văn bản đã thử.                                                                                      |
+| `81`                   | Hiện **`0`** trong font nhỏ, hoặc **`Ậ`** trong luồng chữ có dấu.                                                                  |
+| `C7 EB`, `C0`, `FF 99` | Đọc thành **`x²`**, **`+`**, **`>`** trong font nhỏ ở ngữ cảnh đã ghi.                                                             |
+
+Mình đã cho routine gốc vẽ **`A∈B;C∉D`** thành công trong phiên **Spell LCD** riêng của giả lập. Đây là bằng chứng firmware có glyph và vẽ được theo mã. Cách nhập trực tiếp các mã font ấy vào ô biểu thức bằng bàn phím máy thật vẫn chưa xác minh. Một số ô trong atlas là bitmap thô hoặc ảnh đọc lệch. Những ô đó cần xem cùng nguồn, offset và routine đã đọc chúng.
+
+## 4. Bảng quét chữ và glyph
+
+- Đã chạy **3.558 chuỗi thao tác** qua menu chế độ, `OPTN`, `SETUP`, hằng số, đổi đơn vị, các chức năng tính toán và tạo ma trận. Thu được **348 chuỗi đối chiếu được với ROM/flash** và **538 ảnh LCD khác nhau**.
+- Đã dùng atlas bạn gửi để đọc lại 348 chuỗi theo **địa chỉ bitmap thực tế firmware đọc**. Sửa **66 nhãn** và bổ sung tên cho **8 glyph font nhỏ** gồm `a`, `b`, `c`, `d`, `e`, `z`, `+`, `=`.
+- Bảng có tìm theo chữ, HEX và chuỗi phím, xem ảnh LCD và xuất CSV. Atlas Casio bạn gửi được dùng làm mẫu trình bày. Mã và bitmap trong bảng Fx799VN được xác minh từ dữ liệu Flexio.
+- `ẹ`, `ỵ` và biến thể chữ hoa trong atlas có mẫu **ghép từ chữ gốc và dấu nặng**. Chưa xác nhận các mẫu ghép ấy tồn tại sẵn dưới dạng một glyph độc lập trong ROM hoặc flash. Các màn phụ thuộc dữ liệu và nhánh menu chưa đi qua có thể còn thêm chuỗi.
+
+## 5. Ca `VctAns` sau Ngắt AC
+
+- **`VctAns` là token hợp lệ của chế độ Vectơ.** Câu hỏi còn lại là vì sao nó xuất hiện trong ca bạn gặp.
+- Hai bản ghi đều cho thấy **`Ngắt AC` → quay lại màn nhập → ô trống → `VctAns`**. Trace v24 bắt được một lượt vẽ mới **6 glyph** rồi chép khung ra LCD. Cụm chữ khớp từng pixel với `VctAns` gọi từ menu Vectơ. Bằng chứng này loại được giả thuyết chữ còn sót trên LCD ở lần đã ghi.
+- Trong trace có lệnh, trước khi hiện chữ có **10 lượt vẽ lại ô trống**. Chưa thấy chu kỳ đó trong phép đối chứng để máy chờ bình thường. Các biểu thức hợp lệ dài **24–28 token** cũng không sinh `VctAns`. **Mốc 26 ký tự chưa được xác nhận là nguyên nhân.**
+- Nếu đọc biểu thức số phức trong ảnh là \\(x=\sqrt{x/(x^x)}\\), thay `x=56` vào vế phải cho \\(8{,}410644126\times10^{-49}\\), khớp với số `8×10⁻⁴⁹` hiển thị. Nghiệm dương là `1`. **Log phím dừng trước khi AC được xử lý**, nên chưa xác định giá trị nào còn được giữ sau ngắt.
+- Với chữ `R` trong `RanInt#(`, mình đã xác nhận nét thay đổi **do vị trí con trỏ**. Token giữ nguyên và khi đưa con trỏ trở lại thì khung khớp từng pixel. `h(` có thể là phần cuối của hàm hyperbolic. Chưa xác nhận `h(` là token riêng, và cụm bạn đọc giống `xCr` vẫn chưa định danh.
+
+**Điểm dừng kỹ thuật của dự án:** đã xác định `VctAns` được vẽ mới từ một chuỗi trong RAM. **Chưa xác định lệnh nào tạo chuỗi đó sau Ngắt AC**, cũng chưa xác định nó đến từ ô biểu thức hay từ bước chuẩn bị dữ liệu hiển thị. Ca số phức bạn gửi chưa được chạy lại để xác minh nguyên nhân.
+
+## Các bản nên giữ
+
+- [Debugger v24 có trace lệnh LCD](https://chatgpt.com/library?file_id=libfile_12fc6ab7505c8191bd725455c578a4b7\&account_id=c710630a-b016-47b5-af4f-66ca86fc4a9b)
+- [Bảng quét chuỗi LCD v3, có ảnh đối chứng token](https://chatgpt.com/library?file_id=libfile_842dde69f7848191be66094a1045562f\&account_id=c710630a-b016-47b5-af4f-66ca86fc4a9b)
+- [Atlas bitmap v2, đã cập nhật font nhỏ](https://chatgpt.com/library?file_id=libfile_b9aa249aeb80819196fe7dc3d5829d6a\&account_id=c710630a-b016-47b5-af4f-66ca86fc4a9b)
+- [Trace có lệnh và khung `VctAns` sau Ngắt AC](https://chatgpt.com/library?file_id=libfile_d51ace3f3e708191a33308ea865b2ab8\&account_id=c710630a-b016-47b5-af4f-66ca86fc4a9b)
